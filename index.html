@@ -746,22 +746,41 @@
           }
         }
       });
-      const avatar = document.getElementById('heroAvatarImg');
-      const fallback = document.getElementById('avatarFallback');
-      if (avatar && siteContent.avatar_url) {
-        avatar.style.display = 'block';
-        if (fallback) fallback.classList.add('hidden');
-        avatar.src = siteContent.avatar_url;
+
+      const avatarImg = document.getElementById('heroAvatarImg');
+      const avatarFallback = document.getElementById('avatarFallback');
+      if (avatarImg && siteContent.avatar_url) {
+        avatarImg.src = siteContent.avatar_url;
+        avatarImg.style.display = 'block';
+        if (avatarFallback) avatarFallback.classList.add('hidden');
       }
-      const ln = document.getElementById('linkLinkedin');
-      const dr = document.getElementById('linkDribbble');
-      const be = document.getElementById('linkBehance');
-      if (ln) ln.href = siteContent.link_linkedin;
-      if (dr) dr.href = siteContent.link_dribbble;
-      if (be) be.href = siteContent.link_behance;
+
+      const lnkIn = document.getElementById('linkLinkedin');
+      if (lnkIn && siteContent.link_linkedin) lnkIn.href = siteContent.link_linkedin;
+      const lnkDr = document.getElementById('linkDribbble');
+      if (lnkDr && siteContent.link_dribbble) lnkDr.href = siteContent.link_dribbble;
+      const lnkBe = document.getElementById('linkBehance');
+      if (lnkBe && siteContent.link_behance) lnkBe.href = siteContent.link_behance;
     }
 
-    function loadSiteContent() {
+    async function loadSiteContent() {
+      if (isSupabaseConfigured && supabaseClient) {
+        try {
+          const { data, error } = await supabaseClient
+            .from('site_content')
+            .select('data')
+            .eq('id', 'main')
+            .single();
+          if (!error && data && data.data) {
+            siteContent = { ...defaultSiteContent, ...data.data };
+            localStorage.setItem('ahmad_afandi_site_content_v1', JSON.stringify(siteContent));
+            applySiteContent();
+            return;
+          }
+        } catch (e) {
+          console.error('Fetch site_content Supabase error:', e);
+        }
+      }
       try {
         const saved = localStorage.getItem('ahmad_afandi_site_content_v1');
         siteContent = saved ? { ...defaultSiteContent, ...JSON.parse(saved) } : { ...defaultSiteContent };
@@ -823,6 +842,9 @@
     function resetSiteContent() {
       siteContent = { ...defaultSiteContent };
       localStorage.setItem('ahmad_afandi_site_content_v1', JSON.stringify(siteContent));
+      if (isSupabaseConfigured && supabaseClient && currentAdminUser) {
+        supabaseClient.from('site_content').upsert({ id: 'main', data: siteContent, updated_at: new Date().toISOString() });
+      }
       populateSiteContentForm();
       applySiteContent();
       showToast('Teks dikembalikan ke default');
@@ -1008,23 +1030,26 @@
       reader.readAsDataURL(file);
     }
 
-    function exportProjectsJson() {
-      const blob = new Blob([JSON.stringify(projects, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'portfolio-backup.json';
-      a.click();
-    }
-
-    document.getElementById('siteContentForm').addEventListener('submit', e => {
+    document.getElementById('siteContentForm').addEventListener('submit', async e => {
       e.preventDefault();
       Object.keys(defaultSiteContent).forEach(key => {
         const input = document.getElementById('sc_' + key);
         if (input) siteContent[key] = input.value;
       });
       localStorage.setItem('ahmad_afandi_site_content_v1', JSON.stringify(siteContent));
+      if (isSupabaseConfigured && supabaseClient && currentAdminUser) {
+        const { error } = await supabaseClient
+          .from('site_content')
+          .upsert({ id: 'main', data: siteContent, updated_at: new Date().toISOString() });
+        if (error) {
+          showToast('Gagal menyimpan ke Supabase: ' + error.message);
+          return;
+        }
+        showToast('Seluruh teks & foto profil tersimpan di Supabase!');
+      } else {
+        showToast('Seluruh teks & foto profil diperbarui (Mode Lokal)!');
+      }
       applySiteContent();
-      showToast('Seluruh teks & foto profil berhasil diperbarui!');
     });
 
     document.getElementById('adminProjectForm').addEventListener('submit', async e => {
@@ -1105,7 +1130,7 @@
 
     window.addEventListener('DOMContentLoaded', async () => {
       initSupabase();
-      loadSiteContent();
+      await loadSiteContent();
       await loadProjects();
       renderPortfolioGrid();
       if (isSupabaseConfigured && supabaseClient) {
